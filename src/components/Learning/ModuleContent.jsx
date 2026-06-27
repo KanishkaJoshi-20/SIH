@@ -13,19 +13,10 @@ import {
   ShieldCheck,
   Gift
 } from 'lucide-react';
-import { useApp } from '../../contexts/AppContext';
-
-/**
- * Enhanced Module Content
- * - Sidebar with lesson navigation
- * - Lesson progress + progress bar
- * - content / comic (carousel) / video (playlist) / notes (download) / quiz
- * - mark complete (awards local + dispatches MARK_LESSON_COMPLETED + ADD_POINTS)
- * - mini-game placeholder
- */
+import { useApp, authHeaders } from '../../contexts/AppContext';
 
 export default function ModuleContent() {
-  const { state, dispatch } = useApp();
+  const { state, dispatch, refreshDashboard } = useApp();
   const { selectedModule, language = 'en' } = state;
 
   const [currentLessonIndex, setCurrentLessonIndex] = useState(0);
@@ -34,7 +25,7 @@ export default function ModuleContent() {
   const [videoIndex, setVideoIndex] = useState(0);
   const [showMiniGame, setShowMiniGame] = useState(false);
 
-  // defensive
+  // ─── defensive early returns ───────────────────────────────────────────────
   if (!selectedModule) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 p-8">
@@ -62,21 +53,20 @@ export default function ModuleContent() {
     );
   }
 
-  // helpers
+  // ─── helpers ───────────────────────────────────────────────────────────────
   const lessonIcon = (type) => {
     switch (type) {
       case 'content': return <BookOpen className="h-4 w-4" />;
-      case 'comic': return <ImageIcon className="h-4 w-4" />;
-      case 'video': return <Video className="h-4 w-4" />;
-      case 'notes': return <FileText className="h-4 w-4" />;
-      case 'quiz': return <ShieldCheck className="h-4 w-4" />;
-      default: return <BookOpen className="h-4 w-4" />;
+      case 'comic':   return <ImageIcon className="h-4 w-4" />;
+      case 'video':   return <Video className="h-4 w-4" />;
+      case 'notes':   return <FileText className="h-4 w-4" />;
+      case 'quiz':    return <ShieldCheck className="h-4 w-4" />;
+      default:        return <BookOpen className="h-4 w-4" />;
     }
   };
 
   const isCompleted = currentLesson.isCompleted || localCompleted.has(currentLesson.id);
 
-  // estimate reading time for text-like lessons
   const estimatedReadingTime = useMemo(() => {
     if (!currentLesson.content) return null;
     const txt = currentLesson.content[language];
@@ -84,82 +74,29 @@ export default function ModuleContent() {
     return Math.max(1, Math.floor(txt.trim().length / 200));
   }, [currentLesson, language]);
 
-  // comic pages helper (supports content as array of urls OR single string)
-const comicPages = (() => {
-  if (currentLesson.type !== "comic") return []; // only process for comics
+  const comicPages = (() => {
+    if (currentLesson.type !== 'comic') return [];
+    const raw = currentLesson.content?.[language];
+    const dummy = ['/comics/flood-safety-1.png'];
+    if (!raw || raw.length === 0) return dummy;
+    if (Array.isArray(raw)) return raw;
+    if (typeof raw === 'string' && raw.includes('|')) return raw.split('|').map(s => s.trim());
+    return [raw];
+  })();
 
-  const raw = currentLesson.content?.[language];
-
-  // Fallback dummy
-  const dummy = ["/comics/flood-safety-1.png"];
-
-  if (!raw || raw.length === 0) {
-    console.log("Using dummy comic pages:", dummy);
-    return dummy;
-  }
-
-  if (Array.isArray(raw)) {
-    console.log("Comic pages (array):", raw);
-    return raw;
-  }
-
-  if (typeof raw === "string" && raw.includes("|")) {
-    const arr = raw.split("|").map((s) => s.trim());
-    console.log("Comic pages (split string):", arr);
-    return arr;
-  }
-
-  console.log("Comic pages (single string):", [raw]);
-  return [raw];
-})();
-
-
-
-  // video playlist helper (content may be string or array)
   const videoList = (() => {
     const raw = currentLesson.content?.[language];
     if (!raw) return [];
     return Array.isArray(raw) ? raw : [raw];
   })();
 
-  // mark completed locally + dispatch global
-  const markCompleted = (lesson) => {
-    setLocalCompleted(prev => {
-      const copy = new Set(prev);
-      copy.add(lesson.id);
-      return copy;
-    });
-    // award points and mark completed in global state if available
-    try {
-      if (lesson.points) dispatch({ type: 'ADD_POINTS', payload: { points: lesson.points } });
-      dispatch({ type: 'MARK_LESSON_COMPLETED', payload: { moduleId: selectedModule.id, lessonId: lesson.id } });
-      // optional award badge example
-      if ((lesson.points || 0) >= 100) {
-        dispatch({ type: 'AWARD_BADGE', payload: { badgeId: 'high-scorer' } });
-      }
-    } catch (e) {
-      // reducer may not implement actions yet — safe to ignore
-    }
+  const getEmbedSrc = (url) => {
+    if (!url) return '';
+    if (url.includes('watch?v=')) return url.replace('watch?v=', 'embed/');
+    if (url.includes('youtu.be/')) return url.replace('youtu.be/', 'www.youtube.com/embed/');
+    return url;
   };
 
-  const goToLesson = (i) => {
-    setCurrentLessonIndex(i);
-    setComicPageIndex(0);
-    setVideoIndex(0);
-    setShowMiniGame(false);
-  };
-
-  const nextLesson = () => {
-    // mark current as complete before moving forward
-    markCompleted(currentLesson);
-    if (currentLessonIndex < lessons.length - 1) setCurrentLessonIndex(prev => prev + 1);
-  };
-
-  const prevLesson = () => {
-    if (currentLessonIndex > 0) setCurrentLessonIndex(prev => prev - 1);
-  };
-
-  // simple download (notes) -> text file
   const downloadNotes = () => {
     const txt = currentLesson.content?.[language] ?? '';
     const blob = new Blob([txt], { type: 'text/plain' });
@@ -174,17 +111,84 @@ const comicPages = (() => {
     URL.revokeObjectURL(url);
   };
 
-  // convert youtube link to embed if needed
-  const getEmbedSrc = (url) => {
-    if (!url) return '';
-    if (url.includes('watch?v=')) return url.replace('watch?v=', 'embed/');
-    if (url.includes('youtu.be/')) return url.replace('youtu.be/', 'www.youtube.com/embed/');
-    return url;
+  // ─── navigation ────────────────────────────────────────────────────────────
+  // ✅ goToLesson is defined BEFORE it is used in JSX
+  const goToLesson = (i) => {
+    setCurrentLessonIndex(i);
+    setComicPageIndex(0);
+    setVideoIndex(0);
+    setShowMiniGame(false);
   };
 
-  // MINI-GAME: simple matching placeholder
+  const prevLesson = () => {
+    if (currentLessonIndex > 0) setCurrentLessonIndex(prev => prev - 1);
+  };
+
+  const nextLesson = () => {
+    markCompleted(currentLesson);
+    if (currentLessonIndex < lessons.length - 1) setCurrentLessonIndex(prev => prev + 1);
+  };
+
+  // ─── mark complete + save to MongoDB ───────────────────────────────────────
+  const markCompleted = async (lesson) => {
+    if (localCompleted.has(lesson.id) || lesson.isCompleted) return;
+
+    setLocalCompleted(prev => {
+      const copy = new Set(prev);
+      copy.add(lesson.id);
+      return copy;
+    });
+
+    try {
+      dispatch({ type: 'MARK_LESSON_COMPLETED', payload: { moduleId: selectedModule.id, lessonId: lesson.id } });
+    } catch (e) {
+      console.warn('Local reducer actions failed:', e);
+    }
+
+    const targetModuleId = selectedModule._id || selectedModule.id;
+    const targetLessonId = lesson._id || lesson.id;
+    const token = localStorage.getItem('token');
+
+    try {
+      const response = await fetch(`/api/learning/modules/${targetModuleId}/quiz/submit`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          lessonId: targetLessonId,
+          pointsEarned: Number(lesson.points || 10),
+          score: Number(lesson.points || 10),
+        }),
+      });
+
+      const contentType = response.headers.get('content-type');
+      if (!contentType?.includes('application/json')) {
+        const rawText = await response.text();
+        console.error(`Non-JSON response (${response.status}):`, rawText.slice(0, 300));
+        return;
+      }
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        console.error('Backend error:', data.message);
+        return;
+      }
+
+      const updatedPoints = data.data?.updatedPoints;
+      if (updatedPoints !== undefined && state.user) {
+        const syncedUser = { ...state.user, points: updatedPoints };
+        dispatch({ type: 'SET_USER', payload: syncedUser });
+        localStorage.setItem('user', JSON.stringify(syncedUser));
+      }
+
+      await refreshDashboard();
+    } catch (err) {
+      console.error('Network error:', err.message);
+    }
+  };
+
+  // ─── mini-game ─────────────────────────────────────────────────────────────
   function MiniGame() {
-    // small in-memory matching of pairs — this is a placeholder you can expand
     const pairs = [
       ['🏠', 'Go to high ground'],
       ['🔌', 'Turn off electricity'],
@@ -220,7 +224,6 @@ const comicPages = (() => {
           <button
             onClick={() => {
               if (completedPairs === pairs.length) {
-                // award small points for finishing mini-game
                 try { dispatch({ type: 'ADD_POINTS', payload: { points: 10 } }); } catch {}
                 alert('Nice! You earned 10 points 🎉');
               } else {
@@ -236,10 +239,12 @@ const comicPages = (() => {
     );
   }
 
+  // ─── render ────────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-6xl mx-auto px-4 grid grid-cols-12 gap-6">
-        {/* Sidebar (left) */}
+
+        {/* Sidebar */}
         <aside className="col-span-3">
           <div className="sticky top-6 space-y-4">
             <div className="bg-white rounded-xl p-4 shadow-sm">
@@ -252,7 +257,10 @@ const comicPages = (() => {
                   </div>
                 </div>
                 <button
-                  onClick={() => { dispatch({ type: 'SET_VIEW', payload: 'dashboard' }); dispatch({ type: 'SET_SELECTED_MODULE', payload: null }); }}
+                  onClick={() => {
+                    dispatch({ type: 'SET_VIEW', payload: 'dashboard' });
+                    dispatch({ type: 'SET_SELECTED_MODULE', payload: null });
+                  }}
                   className="text-sm text-gray-500"
                 >
                   Close
@@ -282,7 +290,6 @@ const comicPages = (() => {
               </div>
             </div>
 
-            {/* mini-game toggle */}
             <div className="bg-white p-4 rounded-xl shadow-sm">
               <div className="flex items-center justify-between mb-2">
                 <div className="text-sm font-semibold">Play a Mini-Game</div>
@@ -298,7 +305,6 @@ const comicPages = (() => {
 
         {/* Main content */}
         <main className="col-span-9">
-          {/* Header + progress */}
           <div className="bg-white rounded-xl p-4 mb-6 shadow-sm">
             <div className="flex items-center justify-between">
               <div>
@@ -306,7 +312,6 @@ const comicPages = (() => {
                 <div className="text-xl font-semibold">{currentLesson.title?.[language]}</div>
                 <div className="text-xs text-gray-400">{currentLesson.type} • {currentLesson.points ?? 0} pts</div>
               </div>
-
               <div className="w-1/3">
                 <div className="text-xs text-gray-400 mb-1">Module Progress</div>
                 <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden">
@@ -321,21 +326,26 @@ const comicPages = (() => {
             </div>
           </div>
 
-          {/* Lesson Card */}
-          <motion.div className="bg-white rounded-xl p-6 shadow-lg" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+          <motion.div
+            className="bg-white rounded-xl p-6 shadow-lg"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35 }}
+          >
             <div className="mb-4 flex items-start justify-between">
-              <div>
-                <div className="flex items-center space-x-3">
-                  <div className="p-2 bg-emerald-50 rounded-md inline-flex items-center justify-center">{lessonIcon(currentLesson.type)}</div>
-                  <div>
-                    <div className="text-lg font-semibold">{currentLesson.title?.[language]}</div>
-                    <div className="text-xs text-gray-400">{currentLesson.type} • {estimatedReadingTime ? `${estimatedReadingTime} min read` : ''}</div>
-                  </div>
+              <div className="flex items-center space-x-3">
+                <div className="p-2 bg-emerald-50 rounded-md inline-flex items-center justify-center">{lessonIcon(currentLesson.type)}</div>
+                <div>
+                  <div className="text-lg font-semibold">{currentLesson.title?.[language]}</div>
+                  <div className="text-xs text-gray-400">{currentLesson.type} • {estimatedReadingTime ? `${estimatedReadingTime} min read` : ''}</div>
                 </div>
               </div>
-
               <div className="flex items-center space-x-2">
-                {isCompleted && <div className="text-green-600 flex items-center space-x-1"><CheckCircle className="h-5 w-5" /><span className="text-sm">Completed</span></div>}
+                {isCompleted && (
+                  <div className="text-green-600 flex items-center space-x-1">
+                    <CheckCircle className="h-5 w-5" /><span className="text-sm">Completed</span>
+                  </div>
+                )}
                 <button
                   onClick={() => markCompleted(currentLesson)}
                   className="px-3 py-2 bg-emerald-600 text-white rounded-md text-sm"
@@ -345,7 +355,6 @@ const comicPages = (() => {
               </div>
             </div>
 
-            {/* Render by type */}
             {currentLesson.type === 'content' && (
               <div className="prose max-w-none whitespace-pre-line text-gray-700 mb-6">
                 {currentLesson.content?.[language]}
@@ -382,7 +391,6 @@ const comicPages = (() => {
                     allowFullScreen
                   />
                 </div>
-
                 {videoList.length > 1 && (
                   <div className="flex gap-2 overflow-x-auto pb-2">
                     {videoList.map((v, i) => (
@@ -427,15 +435,16 @@ const comicPages = (() => {
                 <button onClick={prevLesson} disabled={currentLessonIndex === 0} className="px-3 py-2 bg-gray-100 rounded-md flex items-center gap-2">
                   <ArrowLeft className="h-4 w-4" /> Prev
                 </button>
-
                 {currentLessonIndex < lessons.length - 1 && currentLesson.type !== 'quiz' && (
                   <button onClick={nextLesson} className="px-4 py-2 bg-emerald-600 text-white rounded-md flex items-center gap-2">
                     Next <ArrowRight className="h-4 w-4" />
                   </button>
                 )}
-
                 {currentLessonIndex === lessons.length - 1 && (
-                  <button onClick={() => { markCompleted(currentLesson); dispatch({ type: 'SET_VIEW', payload: 'dashboard' }); }} className="px-4 py-2 bg-blue-600 text-white rounded-md">
+                  <button
+                    onClick={() => { markCompleted(currentLesson); dispatch({ type: 'SET_VIEW', payload: 'dashboard' }); }}
+                    className="px-4 py-2 bg-blue-600 text-white rounded-md"
+                  >
                     Finish Module
                   </button>
                 )}

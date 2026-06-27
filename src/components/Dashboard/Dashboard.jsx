@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy, Zap, Star, Play, Lock, MessageCircle } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -89,8 +89,12 @@ function RakshakChatbot() {
 
 // --- Dashboard Component ---
 export default function Dashboard() {
-  const { state, dispatch } = useApp();
+  const { state, dispatch, refreshDashboard } = useApp();
   const { user, modules, language } = state;
+
+  useEffect(() => {
+    refreshDashboard();
+  }, [refreshDashboard]);
 
   const text = {
     en: {

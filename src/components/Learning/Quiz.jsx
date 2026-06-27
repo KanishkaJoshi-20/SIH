@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, CheckCircle, XCircle, Trophy, Zap } from 'lucide-react';
-import { useApp } from '../../contexts/AppContext';
+import { useApp, authHeaders } from '../../contexts/AppContext';
 import confetti from 'canvas-confetti';
 
 export default function Quiz() {
-  const { state, dispatch } = useApp();
+  const { state, dispatch, refreshDashboard } = useApp();
   const { selectedModule, quiz, language } = state;
   
   const [selectedAnswer, setSelectedAnswer] = useState(null);
@@ -81,20 +81,45 @@ export default function Quiz() {
     }
   };
 
-  const handleNextQuestion = () => {
+  const handleNextQuestion = async () => {
     if (quiz.currentQuestion < questions.length - 1) {
       dispatch({ type: 'NEXT_QUESTION' });
       setSelectedAnswer(null);
       setShowFeedback(false);
     } else {
-      // Complete quiz
       const totalScore = quiz.answers.reduce((sum, answer) => {
         return sum + (answer.correct ? currentQuestion.points : 0);
       }, 0);
-      
+
       dispatch({ type: 'COMPLETE_QUIZ', payload: totalScore });
-      dispatch({ type: 'UPDATE_POINTS', payload: totalScore });
-      
+
+      const targetModuleId = selectedModule?._id || selectedModule?.id;
+      const targetLessonId = currentLesson?._id || currentLesson?.id;
+
+      if (targetModuleId && targetLessonId) {
+        try {
+          const response = await fetch(`/api/learning/modules/${targetModuleId}/quiz/submit`, {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({
+              lessonId: targetLessonId,
+              pointsEarned: Number(totalScore || currentLesson?.points || 10),
+              score: Number(totalScore || currentLesson?.points || 10),
+            }),
+          });
+
+          const data = await response.json();
+          if (response.ok && data.data?.updatedPoints !== undefined && state.user) {
+            const syncedUser = { ...state.user, points: data.data.updatedPoints };
+            dispatch({ type: 'SET_USER', payload: syncedUser });
+            localStorage.setItem('user', JSON.stringify(syncedUser));
+          }
+          await refreshDashboard();
+        } catch (err) {
+          console.error('Failed to persist quiz score:', err);
+        }
+      }
+
       confetti({
         particleCount: 100,
         spread: 70,
