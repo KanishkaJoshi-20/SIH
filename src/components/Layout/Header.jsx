@@ -7,7 +7,7 @@ import { useApp } from '../../contexts/AppContext';
 
 export default function Header() {
   const { state, dispatch } = useApp();
-  const { user, userProgress, language, currentView } = state;
+  const { user, language, currentView } = state;
   const [showMobileMenu, setShowMobileMenu] = useState(false);
 
   const toggleLanguage = () => {
@@ -160,7 +160,7 @@ export default function Header() {
 
           {/* User Stats and Controls */}
           <div className="flex items-center space-x-3">
-            {userProgress && (
+            {user && (
               <div className="hidden sm:flex items-center space-x-4">
                 <motion.div 
                   className="flex items-center space-x-1 bg-yellow-100 px-3 py-1 rounded-full"
@@ -168,7 +168,7 @@ export default function Header() {
                 >
                   <Trophy className="h-4 w-4 text-yellow-600" />
                   <span className="text-sm font-medium text-yellow-700">
-                    {userProgress.totalPoints}
+                    {user.points ?? 0}
                   </span>
                 </motion.div>
                 
@@ -178,7 +178,7 @@ export default function Header() {
                 >
                   <Zap className="h-4 w-4 text-orange-600" />
                   <span className="text-sm font-medium text-orange-700">
-                    {userProgress.streak}
+                    {user.streak ?? 0}
                   </span>
                 </motion.div>
               </div>

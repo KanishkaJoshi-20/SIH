@@ -90,7 +90,7 @@ function RakshakChatbot() {
 // --- Dashboard Component ---
 export default function Dashboard() {
   const { state, dispatch } = useApp();
-  const { user, userProgress, modules, language } = state;
+  const { user, modules, language } = state;
 
   const text = {
     en: {
@@ -147,7 +147,8 @@ export default function Dashboard() {
 
   const getModuleStatus = (module) => {
     if (module.isLocked) return 'locked';
-    if (userProgress?.completedModules.includes(module.id)) return 'completed';
+    if (module.progressPercentage === 100) return 'completed';
+    if (module.completedLessonsCount > 0 && module.completedLessonsCount === module.lessons.length) return 'completed';
     return 'available';
   };
 
@@ -163,7 +164,7 @@ export default function Dashboard() {
           transition={{ duration: 0.6 }}
         >
           <h1 className="text-4xl font-bold mb-2">
-            {text[language].welcome}, {user?.name}! 👋
+            {text[language].welcome}, {user?.fullName || user?.name}! 👋
           </h1>
           <p className="text-white/90 text-lg">
             Level up your disaster preparedness journey 🚀
@@ -193,7 +194,7 @@ export default function Dashboard() {
                   <Trophy className="h-8 w-8 text-yellow-600" />
                   <div>
                     <p className="font-bold text-yellow-900 text-lg">
-                      {userProgress?.totalPoints || 0}
+                      {user?.points ?? 0}
                     </p>
                     <p className="text-sm text-yellow-700">{text[language].points}</p>
                   </div>
@@ -209,7 +210,7 @@ export default function Dashboard() {
                   <Zap className="h-8 w-8 text-orange-600" />
                   <div>
                     <p className="font-bold text-orange-900 text-lg">
-                      {userProgress?.streak || 0}
+                      {user?.streak ?? 0}
                     </p>
                     <p className="text-sm text-orange-700">{text[language].streak}</p>
                   </div>
@@ -225,7 +226,7 @@ export default function Dashboard() {
                   <Star className="h-8 w-8 text-blue-600" />
                   <div>
                     <p className="font-bold text-blue-900 text-lg">
-                      {userProgress?.level || 1}
+                      {user?.level ?? 1}
                     </p>
                     <p className="text-sm text-blue-700">{text[language].level}</p>
                   </div>
@@ -234,7 +235,7 @@ export default function Dashboard() {
             </div>
 
             {/* Badges */}
-            {userProgress?.badges?.length > 0 && (
+            {user?.badges?.length > 0 && (
               <motion.div
                 className="bg-white rounded-2xl shadow-lg p-6"
                 initial={{ opacity: 0, scale: 0.9 }}
@@ -245,7 +246,7 @@ export default function Dashboard() {
                   {text[language].badges}
                 </h3>
                 <div className="grid grid-cols-2 gap-4">
-                  {userProgress.badges.map((badge, index) => (
+                  {user.badges.map((badge, index) => (
                     <motion.div
                       key={badge.id}
                       className="text-center p-4 rounded-xl bg-white/70 backdrop-blur shadow-md cursor-pointer border hover:border-emerald-400"
@@ -340,7 +341,7 @@ export default function Dashboard() {
                         <motion.div
                           className={`h-2 rounded-full bg-gradient-to-r ${difficultyColors[module.difficulty]}`}
                           initial={{ width: 0 }}
-                          animate={{ width: status === 'completed' ? '100%' : '40%' }}
+                          animate={{ width: `${module.progressPercentage ?? 0}%` }}
                           transition={{ duration: 1.2 }}
                         />
                       </div>
